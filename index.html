@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DisasterLens — Disaster Management System</title>
+<meta name="description" content="Live disaster report monitor: reads live-chat comments and classifies each one into a disaster category and urgency level with a trained model.">
+<link rel="stylesheet" href="style.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#top">
+      <span class="brand-mark">DL</span>
+      <span>
+        <strong>DisasterLens</strong>
+        <small>Live report monitor</small>
+      </span>
+    </a>
+    <div class="topbar-right">
+      <span class="badge" id="model-badge"><span class="dot"></span> TF-IDF + logistic regression</span>
+      <span class="badge ghost">Sample live chat · no API key</span>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <div class="wrap">
+
+    <section class="intro">
+      <p class="eyebrow">Live chat → structured reports</p>
+      <h1>Every comment becomes a disaster report.</h1>
+      <p class="lead">
+        The monitor reads comments from a live stream, finds the disaster type, and marks
+        life-threatening messages as critical. Sample data runs by default, so no key is needed.
+      </p>
+    </section>
+
+    <section class="stats">
+      <article class="stat">
+        <p class="stat-label">Comments read</p>
+        <p class="stat-value" id="count-comments">0</p>
+        <p class="stat-sub" id="count-total">of 0 in the sample</p>
+      </article>
+      <article class="stat">
+        <p class="stat-label">Disaster reports</p>
+        <p class="stat-value" id="count-reports">0</p>
+        <p class="stat-sub">not counting general chat</p>
+      </article>
+      <article class="stat">
+        <p class="stat-label">Critical now</p>
+        <p class="stat-value danger" id="count-critical">0</p>
+        <p class="stat-sub">people need help</p>
+      </article>
+      <article class="stat">
+        <p class="stat-label">Top category</p>
+        <p class="stat-value" id="top-category">—</p>
+        <p class="stat-sub" id="top-category-note">waiting for reports</p>
+      </article>
+    </section>
+
+    <section class="grid">
+      <div class="panel feed-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Live chat</h2>
+            <p class="muted" id="channel">Loading sample feed…</p>
+          </div>
+          <div class="controls">
+            <span class="live" id="stream-state"><span class="dot"></span> Live</span>
+            <button class="btn" id="play-btn" type="button">Pause</button>
+            <button class="btn ghost" id="speed-btn" type="button">1x</button>
+            <button class="btn ghost" id="reset-btn" type="button">Reset</button>
+          </div>
+        </div>
+        <ul class="feed" id="feed">
+          <li class="feed-empty" id="feed-empty">The stream will start in a moment.</li>
+        </ul>
+      </div>
+
+      <aside class="side">
+        <div class="panel">
+          <div class="panel-head"><h2>Category mix</h2></div>
+          <div class="chart-box"><canvas id="category-chart"></canvas></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Urgency split</h2></div>
+          <div class="chart-box short"><canvas id="urgency-chart"></canvas></div>
+        </div>
+        <div class="panel alert-card" id="alert-card">
+          <div class="panel-head"><h2>Latest critical alert</h2></div>
+          <p class="alert-empty" id="alert-empty">No critical alert in this session yet.</p>
+          <div id="alert-body" hidden>
+            <p class="alert-text" id="alert-text"></p>
+            <p class="alert-meta" id="alert-meta"></p>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="grid lower">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Report log</h2>
+          <span class="muted">Newest first · disaster comments only</span>
+        </div>
+        <div class="table-wrap">
+          <table class="log">
+            <thead>
+              <tr><th>Time</th><th>Category</th><th>Urgency</th><th>Comment</th></tr>
+            </thead>
+            <tbody id="log-body">
+              <tr class="empty-row"><td colspan="4">No reports yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Check a comment</h2></div>
+        <form id="manual-form" class="manual">
+          <label class="sr-only" for="manual-text">Comment text</label>
+          <textarea id="manual-text" rows="3" placeholder="Paste a live comment, for example: water entered our house and we are on the roof"></textarea>
+          <div class="manual-row">
+            <button class="btn primary" type="submit" id="manual-btn">Analyze</button>
+            <span class="muted" id="manual-note">Runs the same model as the stream.</span>
+          </div>
+        </form>
+        <div class="result" id="manual-result" hidden>
+          <div class="result-top">
+            <span class="chip" id="result-category">—</span>
+            <span class="chip" id="result-urgency">—</span>
+            <span class="result-conf" id="result-conf"></span>
+          </div>
+          <div class="bar"><span id="result-bar"></span></div>
+          <ul class="ranked" id="result-ranked"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel model-card">
+      <div class="panel-head">
+        <h2>Model card</h2>
+        <span class="muted" id="metrics-note">Holdout scores load with the page.</span>
+      </div>
+      <div class="metric-grid">
+        <div class="metric"><span>Category accuracy</span><strong id="m-accuracy">—</strong></div>
+        <div class="metric"><span>Macro F1</span><strong id="m-macro">—</strong></div>
+        <div class="metric"><span>Critical precision</span><strong id="m-prec">—</strong></div>
+        <div class="metric"><span>Critical recall</span><strong id="m-rec">—</strong></div>
+      </div>
+      <div class="table-wrap">
+        <table class="scores">
+          <thead>
+            <tr><th>Category</th><th>Precision</th><th>Recall</th><th>F1</th><th>Test rows</th></tr>
+          </thead>
+          <tbody id="scores-body"></tbody>
+        </table>
+      </div>
+      <p class="muted card-foot" id="metrics-foot"></p>
+    </section>
+
+    <section class="how">
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li>
+          <strong>Read.</strong> Comments arrive from a live chat. The demo uses a saved sample
+          feed from data/stream.json, so it runs without a YouTube API key.
+        </li>
+        <li>
+          <strong>Clean.</strong> Each comment is trimmed and cut to 60 words, then turned into
+          TF-IDF features: single words and word pairs.
+        </li>
+        <li>
+          <strong>Classify.</strong> One logistic regression picks the disaster category. A second
+          one gives the chance that the comment is critical.
+        </li>
+        <li>
+          <strong>Report.</strong> The page counts reports by category, lifts critical messages to
+          the alert card, and keeps a time-stamped report log.
+        </li>
+      </ol>
+    </section>
+
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <p>Built by Tamilselvan M · B.Tech Artificial Intelligence and Data Science</p>
+    <p class="muted">Study project. The classifier is trained on 149 labelled comments, so check its output before you act on it.</p>
+  </div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
